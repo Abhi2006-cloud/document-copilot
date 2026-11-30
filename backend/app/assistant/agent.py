@@ -47,7 +47,7 @@ def search_sec_filings(
     section: str | None = None,
 ) -> str:
     """
-    Search the SEC 10-K filing corpus for evidence using hybrid semantic + full-text search.
+    Search the SEC 10-K filing corpus and user-uploaded documents for evidence using hybrid semantic + full-text search.
 
     Args:
       query: Specific search question or financial topic (e.g. "iPhone revenue 2024").
@@ -64,7 +64,12 @@ def search_sec_filings(
         section=section,
     )
 
-    filters = RetrievalFilter(ticker=ticker, section=section) if (ticker or section) else None
+    filters = RetrievalFilter(
+        ticker=ticker,
+        section=section,
+        user_id=ctx.deps.user_id,
+        thread_id=ctx.deps.thread_id,
+    )
 
     if ctx.deps.event_callback:
         filters_meta: dict[str, str] = {}

@@ -62,7 +62,16 @@ class Profile(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
-    threads: Mapped[list[ChatThread]] = relationship(back_populates="profile")
+    threads: Mapped[list[ChatThread]] = relationship(
+        back_populates="profile",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    documents: Mapped[list[SourceDocument]] = relationship(
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -96,7 +105,16 @@ class ChatThread(Base):
     )
 
     profile: Mapped[Profile] = relationship(back_populates="threads")
-    messages: Mapped[list[ChatMessage]] = relationship(back_populates="thread")
+    messages: Mapped[list[ChatMessage]] = relationship(
+        back_populates="thread",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    documents: Mapped[list[SourceDocument]] = relationship(
+        back_populates="thread",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -136,7 +154,11 @@ class ChatMessage(Base):
     )
 
     thread: Mapped[ChatThread] = relationship(back_populates="messages")
-    citations: Mapped[list[MessageCitation]] = relationship(back_populates="message")
+    citations: Mapped[list[MessageCitation]] = relationship(
+        back_populates="message",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
 
     __table_args__ = (
         # Guarantees strict ordering queries stay fast per thread.
@@ -206,6 +228,20 @@ class SourceDocument(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
+    # User ownership: null for shared SEC reference filings; set for private user uploads.
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("profiles.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    # Optional thread association for chat-scoped document analysis.
+    thread_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("chat_threads.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     # Unique filing identifier — prevents re-ingesting the same filing twice.
     accession_number: Mapped[str] = mapped_column(String(40), nullable=False, unique=True)
     ticker: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
@@ -223,6 +259,8 @@ class SourceDocument(Base):
     )
 
     chunks: Mapped[list[DocumentChunk]] = relationship(back_populates="document")
+    user: Mapped[Profile | None] = relationship(back_populates="documents")
+    thread: Mapped[ChatThread | None] = relationship(back_populates="documents")
 
     __table_args__ = (
         Index("ix_source_documents_ticker_form", "ticker", "form_type"),

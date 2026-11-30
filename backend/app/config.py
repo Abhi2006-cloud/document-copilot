@@ -7,7 +7,10 @@ The app will fail fast at startup if a required variable is missing or blank.
 """
 from __future__ import annotations
 
-from pydantic import Field, field_validator
+import re
+from urllib.parse import urlparse
+
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,13 +25,22 @@ class Settings(BaseSettings):
     )
 
     # ------------------------------------------------------------------
+    # Environment
+    # ------------------------------------------------------------------
+    app_env: str = Field(
+        default="development",
+        description="Application environment: development, test, staging, production.",
+    )
+    enforce_least_privilege: bool = Field(
+        default=False,
+        description="Enforce that database connection role is not a privileged superuser.",
+    )
+
+    # ------------------------------------------------------------------
     # Supabase
     # ------------------------------------------------------------------
     supabase_url: str = Field(..., description="Supabase project URL, e.g. https://<ref>.supabase.co")
     supabase_anon_key: str = Field(..., description="Supabase anon/public key (browser-safe)")
-    supabase_service_role_key: str = Field(
-        ..., description="Supabase service-role secret key (backend only)"
-    )
 
     # ------------------------------------------------------------------
     # Postgres / Alembic (direct session connection, NOT transaction pooler)
@@ -110,7 +122,7 @@ class Settings(BaseSettings):
         description="Comma-separated list of browser origins allowed by CORS.",
     )
 
-    @field_validator("supabase_url", "supabase_anon_key", "supabase_service_role_key",
+    @field_validator("supabase_url", "supabase_anon_key",
                      "database_url", "openai_api_key", "openai_base_url", mode="before")
     @classmethod
     def _must_be_non_empty(cls, value: str, info: object) -> str:
@@ -118,6 +130,79 @@ class Settings(BaseSettings):
         if not isinstance(value, str) or not value.strip():
             raise ValueError(f"{info} must not be empty")
         return value
+
+    @model_validator(mode="after")
+    def _validate_least_privilege_database_role(self) -> Settings:
+        """
+        Fail fast in production or when enforce_least_privilege=True if database_url
+        does not connect as the dedicated non-superuser role 'dcopilot_app.<PROJECT_REF>'.
+        Bypasses such as 'postgres' or 'supabase_admin' bypass Row-Level Security (BYPASSRLS).
+        Also validates that <PROJECT_REF> matches official Supabase format (^[a-z]{20}$)
+        and cross-checks against supabase_url where practical.
+        """
+        is_prod = self.app_env.strip().lower() in ("production", "staging")
+        if not (self.enforce_least_privilege or is_prod):
+            return self
+
+        try:
+            parsed = urlparse(self.database_url)
+            raw_user = parsed.username or ""
+        except Exception as exc:
+            raise ValueError("Failed to parse database_url for role verification") from exc
+
+        if not raw_user:
+            raise ValueError(
+                f"Missing database username in {self.app_env}/enforce_least_privilege mode. "
+                "Must connect as 'dcopilot_app.<PROJECT_REF>'."
+            )
+
+        if "." not in raw_user:
+            role = raw_user.lower()
+            raise ValueError(
+                f"Invalid database username '{role}' in {self.app_env}/enforce_least_privilege mode. "
+                "Missing Supabase project reference. Must match exact format 'dcopilot_app.<PROJECT_REF>'."
+            )
+
+        parts = raw_user.split(".", 1)
+        role = parts[0].strip().lower()
+        project_ref = parts[1].strip()
+
+        if not project_ref:
+            raise ValueError(
+                f"Invalid database username in {self.app_env}/enforce_least_privilege mode: "
+                "Project reference cannot be empty. Must match exact format 'dcopilot_app.<PROJECT_REF>'."
+            )
+
+        if not re.match(r"^[a-z]{20}$", project_ref):
+            raise ValueError(
+                f"Invalid Supabase project reference in {self.app_env}/enforce_least_privilege mode: "
+                "Must be exactly 20 lowercase letters matching '^[a-z]{20}$'."
+            )
+
+        if role != "dcopilot_app":
+            raise ValueError(
+                f"Invalid database role '{role}' in {self.app_env}/enforce_least_privilege mode. "
+                "The runtime application strictly requires dedicated role 'dcopilot_app.<PROJECT_REF>'."
+            )
+
+        # Cross-check username's project reference against project reference in SUPABASE_URL where practical
+        if self.supabase_url:
+            try:
+                parsed_sb = urlparse(self.supabase_url)
+                sb_host = parsed_sb.hostname or ""
+                if sb_host.endswith(".supabase.co"):
+                    sb_ref = sb_host[:-len(".supabase.co")].strip().lower()
+                    if sb_ref and sb_ref != project_ref:
+                        raise ValueError(
+                            f"Project reference mismatch in {self.app_env}/enforce_least_privilege mode: "
+                            f"database_url has '{project_ref}', but supabase_url has '{sb_ref}'."
+                        )
+            except ValueError:
+                raise
+            except Exception:
+                pass
+
+        return self
 
     @property
     def cors_origins(self) -> list[str]:

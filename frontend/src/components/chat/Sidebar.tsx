@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import { MessageSquare, Plus, Trash2, ChevronRight, X, Search } from "lucide-react";
+import { MessageSquare, Plus, Trash2, ChevronRight, X, Search, FolderOpen } from "lucide-react";
 import type { Thread } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 
@@ -13,6 +13,7 @@ interface SidebarProps {
   isLoading: boolean;
   isOpenMobile?: boolean;
   onCloseMobile?: () => void;
+  onOpenDocuments?: () => void;
 }
 
 function groupThreadsByDate(threads: Thread[]): Array<{ title: string; items: Thread[] }> {
@@ -59,6 +60,7 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
     isLoading,
     isOpenMobile = false,
     onCloseMobile,
+    onOpenDocuments,
   }) => {
     const [searchQuery, setSearchQuery] = useState("");
 
@@ -100,6 +102,22 @@ export const Sidebar: React.FC<SidebarProps> = React.memo(
               </button>
             )}
           </div>
+
+          {/* Manage Documents Button */}
+          {onOpenDocuments && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenDocuments();
+                if (onCloseMobile) onCloseMobile();
+              }}
+              aria-label="Manage research documents"
+              className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-surface-800/80 hover:bg-surface-800 text-slate-300 hover:text-white text-xs font-medium transition cursor-pointer border border-surface-700/50"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-accent" />
+              <span>Documents & Uploads</span>
+            </button>
+          )}
 
           {/* Search Input */}
           <div className="relative">

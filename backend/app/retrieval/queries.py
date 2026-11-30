@@ -28,6 +28,16 @@ def search_vector_chunks(
     )
 
     if filters:
+        if filters.user_id:
+            stmt = stmt.where(
+                (SourceDocument.user_id == filters.user_id) | (SourceDocument.user_id.is_(None))
+            )
+        if filters.thread_id:
+            stmt = stmt.where(
+                (SourceDocument.thread_id == filters.thread_id) | (SourceDocument.thread_id.is_(None))
+            )
+        if filters.document_id:
+            stmt = stmt.where(SourceDocument.id == filters.document_id)
         if filters.ticker:
             stmt = stmt.where(SourceDocument.ticker == filters.ticker.upper())
         if filters.form_type:
@@ -67,6 +77,16 @@ def search_full_text_chunks(
     )
 
     if filters:
+        if filters.user_id:
+            stmt = stmt.where(
+                (SourceDocument.user_id == filters.user_id) | (SourceDocument.user_id.is_(None))
+            )
+        if filters.thread_id:
+            stmt = stmt.where(
+                (SourceDocument.thread_id == filters.thread_id) | (SourceDocument.thread_id.is_(None))
+            )
+        if filters.document_id:
+            stmt = stmt.where(SourceDocument.id == filters.document_id)
         if filters.ticker:
             stmt = stmt.where(SourceDocument.ticker == filters.ticker.upper())
         if filters.form_type:

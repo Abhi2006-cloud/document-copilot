@@ -90,3 +90,16 @@ export type StreamEvent =
   | { type: "validating"; elapsed_ms: number }
   | { type: "done"; data: Message; elapsed_ms: number }
   | { type: "error"; message: string; elapsed_ms: number };
+
+export interface UserDocument {
+  id: string;
+  user_id: string | null;
+  thread_id: string | null;
+  filename: string;
+  form_type: string;
+  status: "processing" | "ready" | "failed";
+  file_size_bytes: number;
+  chunk_count: number;
+  error_message: string | null;
+  created_at: string;
+}

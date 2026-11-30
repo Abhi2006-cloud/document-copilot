@@ -65,3 +65,34 @@ class MessageResponse(BaseModel):
     citations: list[CitationResponse] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
+
+
+class DocumentResponse(BaseModel):
+    """Uploaded document status and metadata response."""
+
+    id: UUID
+    user_id: UUID | None
+    thread_id: UUID | None
+    filename: str
+    form_type: str
+    status: str
+    file_size_bytes: int
+    chunk_count: int
+    error_message: str | None = None
+    created_at: datetime.datetime
+
+    @classmethod
+    def from_model(cls, doc: Any) -> DocumentResponse:
+        meta = getattr(doc, "filing_metadata", None) or {}
+        return cls(
+            id=doc.id,
+            user_id=doc.user_id,
+            thread_id=doc.thread_id,
+            filename=meta.get("original_filename") or doc.company_name or "Document",
+            form_type=doc.form_type or "UPLOAD",
+            status=meta.get("status", "ready"),
+            file_size_bytes=meta.get("file_size_bytes", 0),
+            chunk_count=meta.get("chunk_count", 0),
+            error_message=meta.get("error_message"),
+            created_at=doc.ingested_at,
+        )

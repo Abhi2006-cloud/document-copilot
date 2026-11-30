@@ -39,3 +39,10 @@ Thumbs.db
 # Logs
 *.log
 logs/
+
+# Firebase CLI cache
+.firebase/
+
+# Backups
+deployment/backups/
+*.dump

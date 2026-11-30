@@ -1,0 +1,55 @@
+# ==============================================================================
+# Google Cloud Build Source Archive Exclusion (.gcloudignore)
+#
+# This file specifies patterns to exclude when `gcloud builds submit` packages
+# the backend directory into a source tarball uploaded to Google Cloud Storage.
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# Environments, secrets, and credentials
+# ------------------------------------------------------------------------------
+.env
+.env.*
+.env.example
+.env.backup
+*.key
+*.pem
+
+# ------------------------------------------------------------------------------
+# Python virtual environments, compiled bytecode, and caches
+# ------------------------------------------------------------------------------
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# ------------------------------------------------------------------------------
+# Testing, evaluation, and tooling caches
+# ------------------------------------------------------------------------------
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+tests/
+evals/
+
+# ------------------------------------------------------------------------------
+# Database dumps, backups, and logs
+# Excludes database backups and dumps while preserving legitimate migration SQL
+# ------------------------------------------------------------------------------
+*.dump
+*.backup
+*.bak
+*.sql.gz
+*.sql.tar
+backups/
+logs/
+*.log
+
+# ------------------------------------------------------------------------------
+# Operating system and editor artifacts
+# ------------------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

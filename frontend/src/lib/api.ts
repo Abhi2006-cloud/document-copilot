@@ -8,6 +8,7 @@ import type {
   Thread,
   ThreadCreatePayload,
   ThreadUpdatePayload,
+  UserDocument,
 } from "./types";
 
 export { ApiError };
@@ -83,5 +84,28 @@ export const api = {
       body: JSON.stringify(payload),
       timeoutMs: 90000,
     });
+  },
+
+  // Documents
+  listDocuments(threadId?: string): Promise<UserDocument[]> {
+    const query = threadId ? `?thread_id=${encodeURIComponent(threadId)}` : "";
+    return this.get<UserDocument[]>(`/api/documents${query}`);
+  },
+
+  uploadDocument(file: File, threadId?: string): Promise<UserDocument> {
+    const formData = new FormData();
+    formData.append("file", file);
+    if (threadId) {
+      formData.append("thread_id", threadId);
+    }
+    return httpRequest<UserDocument>("/api/documents/upload", {
+      method: "POST",
+      body: formData,
+      timeoutMs: 60000,
+    });
+  },
+
+  deleteDocument(documentId: string): Promise<void> {
+    return this.delete<void>(`/api/documents/${documentId}`);
   },
 };

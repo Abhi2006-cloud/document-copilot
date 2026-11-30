@@ -10,6 +10,7 @@ import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.documents import router as documents_router
 from app.api.threads import router as threads_router
 from app.config import settings
 
@@ -32,6 +33,7 @@ app.add_middleware(
 )
 
 app.include_router(threads_router)
+app.include_router(documents_router)
 
 
 @app.get("/health", tags=["ops"])

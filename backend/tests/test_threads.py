@@ -12,7 +12,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import get_authenticated_db, get_current_user
 from app.auth.schemas import AuthenticatedUser
 from app.database.models import (
     Base,
@@ -64,6 +64,7 @@ def override_get_current_user() -> AuthenticatedUser:
 def setup_overrides_and_profile() -> Generator[None, None, None]:
     """Register dependency overrides and ensure test profile exists."""
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_authenticated_db] = override_get_db
     app.dependency_overrides[get_current_user] = override_get_current_user
 
     db = TestingSessionLocal()

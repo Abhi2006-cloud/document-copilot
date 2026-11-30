@@ -16,7 +16,7 @@ from app.api.schemas import (
     ThreadResponse,
     ThreadUpdateRequest,
 )
-from app.auth.dependencies import get_current_user
+from app.auth.dependencies import get_authenticated_db, get_current_user
 from app.auth.schemas import AuthenticatedUser
 from app.chat.orchestrator import execute_chat_turn, execute_chat_turn_stream
 from app.database.chats import (
@@ -27,7 +27,6 @@ from app.database.chats import (
     get_user_threads,
     update_thread_title,
 )
-from app.database.session import get_db
 
 router = APIRouter(prefix="/api/threads", tags=["threads"])
 
@@ -35,7 +34,7 @@ router = APIRouter(prefix="/api/threads", tags=["threads"])
 @router.get("", response_model=list[ThreadResponse])
 async def list_threads(
     user: AuthenticatedUser = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_authenticated_db),
 ) -> list[ThreadResponse]:
     """List all chat threads belonging to the authenticated user."""
     threads = get_user_threads(db, user_id=user.id)
@@ -46,7 +45,7 @@ async def list_threads(
 async def new_thread(
     payload: ThreadCreateRequest,
     user: AuthenticatedUser = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_authenticated_db),
 ) -> ThreadResponse:
     """Create a new chat thread for the authenticated user."""
     thread = create_thread(db, user_id=user.id, title=payload.title)
@@ -57,7 +56,7 @@ async def new_thread(
 async def get_thread(
     thread_id: UUID,
     user: AuthenticatedUser = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_authenticated_db),
 ) -> ThreadResponse:
     """Get a specific thread by ID. Returns 404 if not found or unauthorized."""
     thread = get_thread_by_id(db, thread_id=thread_id, user_id=user.id)
@@ -74,7 +73,7 @@ async def update_thread(
     thread_id: UUID,
     payload: ThreadUpdateRequest,
     user: AuthenticatedUser = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_authenticated_db),
 ) -> ThreadResponse:
     """Update a thread's title."""
     thread = update_thread_title(db, thread_id=thread_id, user_id=user.id, title=payload.title)
@@ -90,7 +89,7 @@ async def update_thread(
 async def remove_thread(
     thread_id: UUID,
     user: AuthenticatedUser = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_authenticated_db),
 ) -> None:
     """Delete a thread and its messages."""
     deleted = delete_thread(db, thread_id=thread_id, user_id=user.id)
@@ -105,7 +104,7 @@ async def remove_thread(
 async def list_messages(
     thread_id: UUID,
     user: AuthenticatedUser = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_authenticated_db),
 ) -> list[MessageResponse]:
     """
     Get the chronological message history for a thread, including citations.
@@ -129,7 +128,7 @@ async def send_message(
     thread_id: UUID,
     payload: MessageCreateRequest,
     user: AuthenticatedUser = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_authenticated_db),
 ) -> MessageResponse:
     """
     Submit a user message, run the grounded agent turn, and return the assistant response.
@@ -151,7 +150,7 @@ async def stream_message(
     thread_id: UUID,
     payload: MessageCreateRequest,
     user: AuthenticatedUser = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    db: Session = Depends(get_authenticated_db),
 ) -> StreamingResponse:
     """
     Submit a user message and stream SSE events including agent activity trace and grounded answer.

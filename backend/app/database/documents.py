@@ -106,3 +106,118 @@ def count_corpus(db: Session) -> dict[str, int]:
     doc_count = db.scalar(select(func.count(SourceDocument.id))) or 0
     chunk_count = db.scalar(select(func.count(DocumentChunk.id))) or 0
     return {"documents": doc_count, "chunks": chunk_count}
+
+
+def create_user_document(
+    db: Session,
+    user_id: UUID,
+    filename: str,
+    content_markdown: str,
+    file_size_bytes: int,
+    mime_type: str,
+    thread_id: UUID | None = None,
+    form_type: str = "UPLOAD",
+    ticker: str = "USER",
+) -> SourceDocument:
+    """
+    Create a private user-uploaded document record.
+    Generates a unique accession number prefixed with 'DOC-'.
+    """
+    import datetime
+    import uuid
+
+    accession = f"DOC-{uuid.uuid4().hex[:32]}"
+    now_iso = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+
+    doc = SourceDocument(
+        user_id=user_id,
+        thread_id=thread_id,
+        accession_number=accession,
+        ticker=ticker.upper()[:16],
+        company_name=filename[:256],
+        form_type=form_type[:16],
+        filing_date=now_iso,
+        report_date=now_iso,
+        source_url=None,
+        content_markdown=content_markdown,
+        filing_metadata={
+            "original_filename": filename,
+            "file_size_bytes": file_size_bytes,
+            "mime_type": mime_type,
+            "status": "processing",
+            "chunk_count": 0,
+            "error_message": None,
+        },
+    )
+    db.add(doc)
+    db.commit()
+    db.refresh(doc)
+    return doc
+
+
+def list_user_documents(
+    db: Session,
+    user_id: UUID,
+    thread_id: UUID | None = None,
+) -> list[SourceDocument]:
+    """List documents uploaded by the user, optionally filtered by thread."""
+    stmt = (
+        select(SourceDocument)
+        .where(SourceDocument.user_id == user_id)
+        .order_by(SourceDocument.ingested_at.desc())
+    )
+    if thread_id is not None:
+        stmt = stmt.where(
+            (SourceDocument.thread_id == thread_id) | (SourceDocument.thread_id.is_(None))
+        )
+    return list(db.scalars(stmt).all())
+
+
+def get_user_document(
+    db: Session,
+    document_id: UUID,
+    user_id: UUID,
+) -> SourceDocument | None:
+    """Retrieve a single document owned by the specified user."""
+    stmt = select(SourceDocument).where(
+        SourceDocument.id == document_id,
+        SourceDocument.user_id == user_id,
+    )
+    return db.scalars(stmt).first()
+
+
+def delete_user_document(
+    db: Session,
+    document_id: UUID,
+    user_id: UUID,
+) -> bool:
+    """Delete a user document and cascade to its chunks. Returns True if deleted."""
+    doc = get_user_document(db, document_id=document_id, user_id=user_id)
+    if doc is None:
+        return False
+    # Explicitly delete chunks first for database engines without automatic cascade
+    db.execute(delete(DocumentChunk).where(DocumentChunk.document_id == document_id))
+    db.delete(doc)
+    db.commit()
+    return True
+
+
+def update_document_status(
+    db: Session,
+    document_id: UUID,
+    status: str,
+    chunk_count: int = 0,
+    error_message: str | None = None,
+) -> None:
+    """Update ingestion processing status and metadata for a document."""
+    doc = db.get(SourceDocument, document_id)
+    if not doc:
+        return
+    # Shallow copy JSONB dict to ensure SQLAlchemy detects modification
+    meta = dict(doc.filing_metadata or {})
+    meta["status"] = status
+    meta["chunk_count"] = chunk_count
+    meta["error_message"] = error_message
+    doc.filing_metadata = meta
+    db.commit()
+    db.refresh(doc)

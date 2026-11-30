@@ -5,7 +5,13 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { api, ApiError } from "./api";
-import type { Thread, Message, ThreadCreatePayload, ThreadUpdatePayload } from "./types";
+import type {
+  Thread,
+  Message,
+  ThreadCreatePayload,
+  ThreadUpdatePayload,
+  UserDocument,
+} from "./types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -26,6 +32,7 @@ export const queryClient = new QueryClient({
 export const queryKeys = {
   threads: ["threads"] as const,
   messages: (threadId: string | null) => ["messages", threadId] as const,
+  documents: (threadId?: string | null) => ["documents", threadId ?? "all"] as const,
 };
 
 export function prefetchMessages(client: QueryClient, threadId: string): void {
@@ -143,6 +150,34 @@ export function useUpdateThread() {
       client.setQueryData<Thread[]>(queryKeys.threads, (old = []) =>
         old.map((t) => (t.id === updatedThread.id ? updatedThread : t))
       );
+    },
+  });
+}
+
+export function useDocuments(threadId?: string | null) {
+  return useQuery<UserDocument[]>({
+    queryKey: queryKeys.documents(threadId),
+    queryFn: () => api.listDocuments(threadId || undefined),
+    staleTime: 15_000,
+  });
+}
+
+export function useUploadDocument() {
+  const client = useQueryClient();
+  return useMutation<UserDocument, Error, { file: File; threadId?: string }>({
+    mutationFn: ({ file, threadId: tid }) => api.uploadDocument(file, tid),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: ["documents"] });
+    },
+  });
+}
+
+export function useDeleteDocument() {
+  const client = useQueryClient();
+  return useMutation<void, Error, string>({
+    mutationFn: (documentId) => api.deleteDocument(documentId),
+    onSuccess: () => {
+      client.invalidateQueries({ queryKey: ["documents"] });
     },
   });
 }

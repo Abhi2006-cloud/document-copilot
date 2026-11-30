@@ -3,6 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { Navbar } from "@/components/layout/Navbar";
 import { Sidebar } from "@/components/chat/Sidebar";
 import { ChatPane } from "@/components/chat/ChatPane";
+import { DocumentManagerModal } from "@/components/chat/DocumentManagerModal";
 import { useToast } from "@/components/ui/Toast";
 import {
   useThreads,
@@ -32,6 +33,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({ userEmail }) => {
   const [activeThreadId, setActiveThreadId] = useState<string | null>(urlThreadId || null);
   const [activeCitation, setActiveCitation] = useState<Citation | null>(null);
   const [isSidebarOpenMobile, setIsSidebarOpenMobile] = useState(false);
+  const [isDocumentManagerOpen, setIsDocumentManagerOpen] = useState(false);
   const [isGeneratingTurn, setIsGeneratingTurn] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -438,6 +440,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({ userEmail }) => {
           isLoading={isLoadingThreads}
           isOpenMobile={isSidebarOpenMobile}
           onCloseMobile={() => setIsSidebarOpenMobile(false)}
+          onOpenDocuments={() => setIsDocumentManagerOpen(true)}
         />
 
         <ChatPane
@@ -456,6 +459,12 @@ export const ChatPage: React.FC<ChatPageProps> = ({ userEmail }) => {
           liveElapsedMs={liveElapsedMs}
         />
       </div>
+
+      <DocumentManagerModal
+        isOpen={isDocumentManagerOpen}
+        onClose={() => setIsDocumentManagerOpen(false)}
+        activeThreadId={activeThreadId}
+      />
 
       <Suspense fallback={null}>
         <CitationDrawer

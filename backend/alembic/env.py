@@ -13,7 +13,7 @@ from __future__ import annotations
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import create_engine, engine_from_config, pool
 
 from app.config import settings
 
@@ -32,8 +32,9 @@ from app.database.models import Base  # noqa: E402
 target_metadata = Base.metadata
 
 # Override the URL at runtime from the single settings source of truth.
-# The alembic.ini sqlalchemy.url is intentionally left blank.
-config.set_main_option("sqlalchemy.url", settings.database_url)
+# Escaping '%' as '%%' prevents configparser interpolation errors when
+# passwords contain '%' or percent-encoded characters.
+config.set_main_option("sqlalchemy.url", settings.database_url.replace("%", "%%"))
 
 
 def run_migrations_offline() -> None:

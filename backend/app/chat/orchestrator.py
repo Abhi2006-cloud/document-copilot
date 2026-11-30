@@ -98,11 +98,12 @@ async def execute_chat_turn(
             db=db,
             thread_id=thread_id,
             role="assistant",
-            content="An error occurred while generating a response from the filings corpus.",
+            content=f"An error occurred while analyzing documents: {str(e)}",
+            message_json={"agent_error": str(e)},
         )
         return asst_msg
 
-    # 4. Validate grounding and resolve chunk_ids
+    # 4. Validate grounding
     validator = GroundingValidator()
     val_result = validator.validate(
         answer=grounded_answer,
@@ -110,15 +111,31 @@ async def execute_chat_turn(
     )
     validated_answer = val_result.answer
 
-    # 5. Persist assistant message
+    # 5. Build agent trace data
+    passages_summary = [
+        {
+            "n": idx + 1,
+            "ticker": p.ticker,
+            "fiscal_year": getattr(p, "fiscal_year", None) or (int(p.filing_date[:4]) if p.filing_date and p.filing_date[:4].isdigit() else None),
+            "section": p.section or "General Section",
+        }
+        for idx, p in enumerate(deps.retrieved_passages)
+    ]
+    trace_data = {
+        "retrieved_count": len(deps.retrieved_passages),
+        "passages": passages_summary,
+    }
+
+    # 6. Persist assistant message
     asst_msg = create_message(
         db=db,
         thread_id=thread_id,
         role="assistant",
         content=validated_answer.answer,
+        message_json={"agent_trace": trace_data},
     )
 
-    # 6. Persist citations
+    # 7. Persist citations
     if validated_answer.citations:
         citations_data = [
             {
@@ -159,6 +176,9 @@ async def execute_chat_turn_stream(
       4. validating {elapsed_ms}
       5. done {full MessageResponse, elapsed_ms}
       6. error {message, elapsed_ms}
+
+    Ensures that background agent tasks are cleanly cancelled and awaited if the stream
+    terminates prematurely (e.g. client disconnect, cancellation, or error).
     """
     t0 = time.perf_counter()
 
@@ -214,92 +234,108 @@ async def execute_chat_turn_stream(
     agent_task = asyncio.create_task(document_agent.run(clean_content, deps=deps))
 
     try:
-        while not agent_task.done():
-            try:
-                event_name, payload = await asyncio.wait_for(event_queue.get(), timeout=0.1)
+        try:
+            while not agent_task.done():
+                try:
+                    event_name, payload = await asyncio.wait_for(event_queue.get(), timeout=0.1)
+                    yield format_sse(event_name, payload)
+                except TimeoutError:
+                    pass
+
+            # Flush any remaining queued events
+            while not event_queue.empty():
+                event_name, payload = event_queue.get_nowait()
                 yield format_sse(event_name, payload)
-            except asyncio.TimeoutError:
-                pass
 
-        # Flush any remaining queued events
-        while not event_queue.empty():
-            event_name, payload = event_queue.get_nowait()
-            yield format_sse(event_name, payload)
+            agent_result = await agent_task
+            raw_output = agent_result.output
+            if isinstance(raw_output, str):
+                grounded_answer = GroundedAnswer(answer=raw_output, citations=[])
+            else:
+                grounded_answer = raw_output
+        except (GeneratorExit, asyncio.CancelledError):
+            # Re-raise to trigger finally cancellation and cleanup
+            raise
+        except Exception as e:
+            logger.error("Streaming agent execution error", error=str(e))
+            yield format_sse("error", {"message": f"Agent error: {str(e)}"})
+            return
 
-        agent_result = await agent_task
-        raw_output = agent_result.output
-        if isinstance(raw_output, str):
-            grounded_answer = GroundedAnswer(answer=raw_output, citations=[])
-        else:
-            grounded_answer = raw_output
-    except Exception as e:
-        logger.error("Streaming agent execution error", error=str(e))
-        yield format_sse("error", {"message": f"Agent error: {str(e)}"})
-        return
+        # 4. Status: writing answer & validating
+        yield format_sse("status", {"step": "validating", "label": "Verifying citations against SEC chunks"})
+        yield format_sse("validating", {})
 
-    # 4. Status: writing answer & validating
-    yield format_sse("status", {"step": "validating", "label": "Verifying citations against SEC chunks"})
-    yield format_sse("validating", {})
-
-    # 5. Validate grounding
-    validator = GroundingValidator()
-    val_result = validator.validate(
-        answer=grounded_answer,
-        retrieved_passages=deps.retrieved_passages,
-    )
-    validated_answer = val_result.answer
-
-    # 6. Build trace metadata and persist assistant message
-    passages_summary = [
-        {
-            "n": idx + 1,
-            "ticker": p.ticker,
-            "fiscal_year": getattr(p, "fiscal_year", None) or (int(p.filing_date[:4]) if p.filing_date and p.filing_date[:4].isdigit() else None),
-            "section": p.section or "General Section",
-        }
-        for idx, p in enumerate(deps.retrieved_passages)
-    ]
-    trace_data = {
-        "total_elapsed_ms": elapsed_ms(),
-        "retrieved_count": len(deps.retrieved_passages),
-        "passages": passages_summary,
-    }
-
-    asst_msg = create_message(
-        db=db,
-        thread_id=thread_id,
-        role="assistant",
-        content=validated_answer.answer,
-        message_json={"agent_trace": trace_data},
-    )
-
-    # 7. Persist citations
-    if validated_answer.citations:
-        citations_data = [
-            {
-                "chunk_id": c.chunk_id,
-                "citation_index": c.citation_index,
-                "excerpt": c.excerpt,
-                "citation_metadata": {
-                    "ticker": c.ticker,
-                    "filing_date": c.filing_date,
-                    "section": c.section,
-                },
-            }
-            for c in validated_answer.citations
-        ]
-        created_citations = create_citations(
-            db=db,
-            message_id=asst_msg.id,
-            citations_data=citations_data,
+        # 5. Validate grounding
+        validator = GroundingValidator()
+        val_result = validator.validate(
+            answer=grounded_answer,
+            retrieved_passages=deps.retrieved_passages,
         )
-        asst_msg.citations = created_citations
-    else:
-        asst_msg.citations = []
+        validated_answer = val_result.answer
 
-    # 8. Emit done event with the full MessageResponse payload
-    msg_response = MessageResponse.model_validate(asst_msg)
-    yield format_sse("done", msg_response.model_dump(mode="json"))
+        # 6. Build trace metadata and persist assistant message
+        passages_summary = [
+            {
+                "n": idx + 1,
+                "ticker": p.ticker,
+                "fiscal_year": getattr(p, "fiscal_year", None) or (int(p.filing_date[:4]) if p.filing_date and p.filing_date[:4].isdigit() else None),
+                "section": p.section or "General Section",
+            }
+            for idx, p in enumerate(deps.retrieved_passages)
+        ]
+        trace_data = {
+            "total_elapsed_ms": elapsed_ms(),
+            "retrieved_count": len(deps.retrieved_passages),
+            "passages": passages_summary,
+        }
 
-    # Final stream terminal
-    yield "data: [DONE]\n\n"
+        asst_msg = create_message(
+            db=db,
+            thread_id=thread_id,
+            role="assistant",
+            content=validated_answer.answer,
+            message_json={"agent_trace": trace_data},
+        )
+
+        # 7. Persist citations
+        if validated_answer.citations:
+            citations_data = [
+                {
+                    "chunk_id": c.chunk_id,
+                    "citation_index": c.citation_index,
+                    "excerpt": c.excerpt,
+                    "citation_metadata": {
+                        "ticker": c.ticker,
+                        "filing_date": c.filing_date,
+                        "section": c.section,
+                    },
+                }
+                for c in validated_answer.citations
+            ]
+            created_citations = create_citations(
+                db=db,
+                message_id=asst_msg.id,
+                citations_data=citations_data,
+            )
+            asst_msg.citations = created_citations
+        else:
+            asst_msg.citations = []
+
+        # 8. Emit done event with the full MessageResponse payload
+        msg_response = MessageResponse.model_validate(asst_msg)
+        yield format_sse("done", msg_response.model_dump(mode="json"))
+
+        # Final stream terminal
+        yield "data: [DONE]\n\n"
+    finally:
+        if not agent_task.done():
+            logger.info(
+                "Cancelling in-flight streaming agent task",
+                thread_id=str(thread_id),
+                user_id=str(user.id),
+            )
+            agent_task.cancel()
+            try:
+                await agent_task
+            except (asyncio.CancelledError, Exception):
+                pass
