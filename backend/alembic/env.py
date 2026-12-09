@@ -33,7 +33,10 @@ target_metadata = Base.metadata
 
 # Override the URL at runtime from the single settings source of truth.
 # The alembic.ini sqlalchemy.url is intentionally left blank.
-config.set_main_option("sqlalchemy.url", settings.database_url)
+config.set_main_option(
+    "sqlalchemy.url",
+    settings.database_url.replace("%", "%%"),
+)
 
 
 def run_migrations_offline() -> None:
